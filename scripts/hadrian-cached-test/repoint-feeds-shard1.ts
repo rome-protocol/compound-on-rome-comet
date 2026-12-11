@@ -22,7 +22,9 @@
 //   MODE=deploy   LIVE: deploys the new impl only (owner key), checks its bytecode, records it in the state file.
 //   MODE=upgrade  LIVE: ProxyAdmin.upgrade to the impl in the state file (or NEW_IMPL), then the full verify, state file written.
 //   MODE=verify   LIVE read-only: the post-upgrade verify (prices == book answers, positions intact).
-//   MODE=restore  LIVE: ProxyAdmin.upgrade back to ROLLBACK_IMPL. Before sending: upgrade eth_call as owner, latestRoundData() of each changed slot's old feed (headroom printed). After: AFTER feeds
+//   MODE=restore-check  read-only, NO signer: runs exactly the pre-send checks of MODE=restore and stops (exit 0 = restore would send).
+//   MODE=restore  LIVE: ProxyAdmin.upgrade back to ROLLBACK_IMPL. Before sending (stops, non-zero, no tx on any failure): the live impl must equal the shard-1 impl
+//                 0x49534D7b... (state file newImpl) and equal ROLLBACK_IMPL with only the feed addresses swapped (bytecode check); upgrade eth_call as owner, latestRoundData() of each changed slot's old feed (headroom printed). After: AFTER feeds
 //                 table, live feeds == old map, getPrice == book for held slots, config and positions intact; non-zero exit on any failure.
 // State on 2026-12-11: this move was already executed on 2026-11-18 15:55 UTC (upgrade tx 0x270de715e568fd87cc91d4ceb20c467604fa79330728f5b685fbf10037c5762e,
 // signed by the owner; live impl 0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8 = the rollback impl with the 5 feed addresses swapped). deploy/upgrade/fork therefore
@@ -43,6 +45,7 @@ import * as path from 'path';
 const COMET_PROXY = '0x642fF1b5983FcDB9eA565B9FF56ac41c0c36d218';
 const PROXY_ADMIN = '0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7';
 const ROLLBACK_IMPL = '0x42D889e2035340EE99f617a55294C6563850c875'; // live since the 2026-10-18 3600 s repoint (#61); rollback target
+const SHARD1_IMPL = '0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8'; // live since 2026-11-18 (the shard-1 feeds); the only impl MODE=restore may replace
 const EXPECTED_OWNER = '0x1f4946Be340F06c46A50E65084790968aBcc48F6';
 const BOOK = '0xaC3d80043ead56fcf94Db4574a69eE0975F7A63F';
 const STATE_FILE = path.join('scripts', 'hadrian-cached-test', 'state-comet-feeds-shard1.json');
@@ -51,13 +54,14 @@ const MAX_STALENESS = 3600;
 const MIN_HEADROOM = 600; // a new adapter must still have this many seconds before it reverts, else stop (the comet would flap within minutes)
 
 // Live feed order of the comet: base, then asset offsets 0..6. `old` is asserted against the live read, `next` against the book.
-// `src` = the shard-1 Pyth push account (bytes32) whose PriceBook adapter `next` is; next === null -> read adapterOf(src) at run time.
+// `src` = the shard-1 Pyth push account (bytes32) whose PriceBook adapter `next` is (asserted against adapterOf(src) by the forward modes).
+// The restore path uses this table as a pure old->next map and never reads a shard-1 adapter.
 const FEEDS: { label: string, pair: string, old: string, next: string | null, src: string | null }[] = [
   { label: 'base', pair: 'USDC/USD', old: '0x889c1d9f2dD8f5FcE75E260E884A2919e16dbBd5', next: '0x31Dd9ac299F61338A3df20D8e280a82d7315FDde', src: '0x76f3408cca63f4229070c2ed89157f14574b82e2d2bca8ce0474fcd02cffb235' },
   { label: 'wETH', pair: 'ETH/USD', old: '0xe765b1aa15046ff217Bd2e8824986F46037bB36f', next: '0x154042874D9f91fb337a3eDa816ae0DB05F47027', src: '0x32f4a70d35806b1cffeae9df942477c7c298ba1a79087b4ce322e40ce3564492' },
   { label: 'wSOL', pair: 'SOL/USD', old: '0x173fe9b24c667827Da8Dd8B8e5aD23fd0e76f8bd', next: '0x4f0F022cC3813D1FCB24Acc4E8A2E17bB71f6329', src: '0x016eeafecd8385b4b39e8425c537a4e0fb52ba958f2739e93b4d551a78e67f95' },
   { label: 'wBTC', pair: 'BTC/USD', old: '0xD656B135327a5c4A835818340e8b0B51880DDC77', next: '0x7f05e2e2Bb4C4cA046368a0B929176682D14a06A', src: '0xa97b1dde101d6b497e3f3ca77b314169d8cbcb258ae3e75c602252a7a4e103fa' },
-  { label: 'wJitoSOL', pair: 'JITOSOL/USD', old: '0xDde3A7d1EB7828F7183f8fA1D3B1FcF89757606F', next: null, src: '0x789cebbee9d8e7b42d44f6ac33be9bb3e86180900a45dc6550e502422c26d2b7' },
+  { label: 'wJitoSOL', pair: 'JITOSOL/USD', old: '0xDde3A7d1EB7828F7183f8fA1D3B1FcF89757606F', next: '0xcD6F7885d82E5Bb73d35132A8a2Db9c04b92d19a', src: '0x789cebbee9d8e7b42d44f6ac33be9bb3e86180900a45dc6550e502422c26d2b7' },
   // unchanged slots (asserted live, never swapped): mSOL, JUP, BONK
   { label: 'wmSOL', pair: 'MSOL/USD', old: '0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143', next: '0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143', src: null },
   { label: 'wJUP', pair: 'JUP/USD', old: '0xe0113dc3Da2452d99Ffe1187018F62644a538D37', next: '0xe0113dc3Da2452d99Ffe1187018F62644a538D37', src: null },
@@ -367,9 +371,40 @@ async function verifyRestore(comet: any, book: any, before: any, posBefore: any)
   return { ok: bad.length === 0, bad };
 }
 
+/** Every check MODE=restore runs before it sends. Returns the failures (empty = safe to send). Reads only the proxy, the two impls' code, the ProxyAdmin and the OLD (shard-0) feeds; never a shard-1 adapter. */
+async function restoreChecks(provider: any, pa: any, implNow: string, now: number) {
+  const pre: string[] = [];
+  console.log('restore checks before sending:');
+  // 1. the live impl is exactly the shard-1 impl recorded in the state file, and it is the rollback impl with only the feed addresses swapped
+  const st: any = fs.existsSync(STATE_FILE) ? JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) : {};
+  if (!same(implNow, SHARD1_IMPL)) { console.log(`  FAIL live impl ${implNow} != ${SHARD1_IMPL}`); pre.push(`live impl ${implNow} is not the shard-1 impl ${SHARD1_IMPL}`); }
+  else console.log(`  ok   live impl == ${SHARD1_IMPL}`);
+  if (!st.newImpl || !same(st.newImpl, SHARD1_IMPL)) { console.log(`  FAIL state file newImpl ${st.newImpl} != ${SHARD1_IMPL}`); pre.push('state file newImpl is not the shard-1 impl'); }
+  else console.log('  ok   state file newImpl == live impl');
+  const feeds = FEEDS as { old: string, next: string }[];
+  let codeOk = false;
+  try { codeOk = await codeCheck(provider, ROLLBACK_IMPL, implNow, feeds); } catch (e) { console.log(`  FAIL bytecode check: ${errText(e)}`); }
+  if (!codeOk) pre.push('live impl is not the rollback impl with only the feed addresses swapped');
+  else console.log('  ok   live impl == rollback impl with only the old->next feed addresses swapped');
+  // 2. the upgrade does not revert as the owner
+  try { await pa.callStatic.upgrade(COMET_PROXY, ROLLBACK_IMPL, { from: EXPECTED_OWNER }); console.log('  ok   ProxyAdmin.upgrade(proxy, rollback impl) eth_call as owner does not revert'); } catch (e) { console.log(`  FAIL upgrade eth_call: ${errText(e)}`); pre.push('upgrade eth_call reverts'); }
+  // 3. every changed slot's old (shard-0) feed answers now
+  for (const f of FEEDS.slice(0, CHANGED)) {
+    try {
+      const c = new ethers.Contract(f.old, FEED_ABI, provider);
+      const rd = await c.latestRoundData();
+      const ms = Number(await c.maxStaleness());
+      const age = now - Number(rd.updatedAt), headroom = ms - age;
+      if (rd.answer.lte(0)) throw new Error(`answer ${rd.answer}`);
+      console.log(`  ok   ${f.label.padEnd(8)} ${f.pair.padEnd(12)} old feed ${f.old} answers ${usd(rd.answer)}, age ${age}s of ${ms}s, ${headroom}s headroom${headroom < MIN_HEADROOM ? '  (WARN: under ' + MIN_HEADROOM + 's, it will flap soon)' : ''}`);
+    } catch (e) { console.log(`  FAIL ${f.label.padEnd(8)} ${f.pair.padEnd(12)} old feed ${f.old} latestRoundData(): ${errText(e)}`); pre.push(`${f.label}: old feed latestRoundData() unreadable`); }
+  }
+  return pre;
+}
+
 async function main() {
   const mode = process.env.MODE || 'dry';
-  if (!['dry', 'fork', 'deploy', 'upgrade', 'verify', 'restore'].includes(mode)) throw new Error(`MODE must be dry|fork|deploy|upgrade|verify|restore, got ${mode}`);
+  if (!['dry', 'fork', 'deploy', 'upgrade', 'verify', 'restore', 'restore-check'].includes(mode)) throw new Error(`MODE must be dry|fork|deploy|upgrade|verify|restore|restore-check, got ${mode}`);
   const live = ['deploy', 'upgrade', 'restore'].includes(mode);
 
   let provider: any = ethers.provider, signer: any;
@@ -404,23 +439,11 @@ async function main() {
     if (bal.isZero()) throw new Error('signer has no gas balance');
   }
 
-  if (mode === 'restore') {
+  if (mode === 'restore' || mode === 'restore-check') {
     if (same(implNow, ROLLBACK_IMPL)) { console.log(`already on ${ROLLBACK_IMPL}; nothing to do`); return; }
-    // Checks before the send: the upgrade eth_call as the owner does not revert, and every changed slot's old (shard-0) feed answers now. Any failure stops here.
-    const pre: string[] = [];
-    console.log('restore checks before sending:');
-    try { await pa.callStatic.upgrade(COMET_PROXY, ROLLBACK_IMPL, { from: EXPECTED_OWNER }); console.log('  ok   ProxyAdmin.upgrade(proxy, rollback impl) eth_call as owner does not revert'); } catch (e) { console.log(`  FAIL upgrade eth_call: ${errText(e)}`); pre.push('upgrade eth_call reverts'); }
-    for (const f of FEEDS.slice(0, CHANGED)) {
-      try {
-        const c = new ethers.Contract(f.old, FEED_ABI, provider);
-        const rd = await c.latestRoundData();
-        const ms = Number(await c.maxStaleness());
-        const age = now - Number(rd.updatedAt), headroom = ms - age;
-        if (rd.answer.lte(0)) throw new Error(`answer ${rd.answer}`);
-        console.log(`  ok   ${f.label.padEnd(8)} ${f.pair.padEnd(12)} old feed ${f.old} answers ${usd(rd.answer)}, age ${age}s of ${ms}s, ${headroom}s headroom${headroom < MIN_HEADROOM ? '  (WARN: under ' + MIN_HEADROOM + 's, it will flap soon)' : ''}`);
-      } catch (e) { console.log(`  FAIL ${f.label.padEnd(8)} ${f.pair.padEnd(12)} old feed ${f.old} latestRoundData(): ${errText(e)}`); pre.push(`${f.label}: old feed latestRoundData() unreadable`); }
-    }
+    const pre = await restoreChecks(provider, pa, implNow, now);
     if (pre.length) throw new Error(`restore stopped before sending: ${pre.join('; ')}`);
+    if (mode === 'restore-check') { console.log('RESTORE CHECKS PASSED (read-only; no transaction sent, no signer used).'); return; }
     const beforeR = await snapshot(comet);
     const posBeforeR = await positionsSnapshot(comet, beforeR.assets.map((a: any) => a.asset));
     const t = await pa.upgrade(COMET_PROXY, ROLLBACK_IMPL, { ...tx, gasLimit: 5_000_000 });
