@@ -26,9 +26,11 @@
 //   MODE=restore  LIVE: ProxyAdmin.upgrade back to ROLLBACK_IMPL. Before sending (stops, non-zero, no tx on any failure): the live impl must equal the shard-1 impl
 //                 0x49534D7b... (state file newImpl) and equal ROLLBACK_IMPL with only the feed addresses swapped (bytecode check); upgrade eth_call as owner, latestRoundData() of each changed slot's old feed (headroom printed). After: AFTER feeds
 //                 table, live feeds == old map, getPrice == book for held slots, config and positions intact; non-zero exit on any failure.
-// State on 2026-12-11: this move was already executed on 2026-11-18 15:55 UTC (upgrade tx 0x270de715e568fd87cc91d4ceb20c467604fa79330728f5b685fbf10037c5762e,
-// signed by the owner; live impl 0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8 = the rollback impl with the 5 feed addresses swapped). deploy/upgrade/fork therefore
-// refuse to run (impl != ROLLBACK_IMPL); MODE=dry and MODE=verify report ALREADY APPLIED and re-prove prices and positions read-only.
+// State on 2026-12-11: this move was executed on 2026-11-18 15:55 UTC (upgrade tx 0x270de715e568fd87cc91d4ceb20c467604fa79330728f5b685fbf10037c5762e,
+// signed by the owner; impl 0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8 = the rollback impl with the 5 feed addresses swapped) and rolled back on
+// 2026-12-11 12:07 UTC by MODE=restore (tx 0xfaa84ebc2757cfcaed5ce7836a0a60e8c0484e7716146935e28f9512fd8e3d3c, block 531897777) after the shard-1 Pyth source
+// stopped updating. The live impl is ROLLBACK_IMPL again, so the impl check no longer blocks deploy/upgrade/fork: do not run them. MODE=restore and
+// MODE=restore-check report nothing to do.
 // Checks before any send: chain id, owner, impl == ROLLBACK_IMPL, every new adapter registered (adapterOf == accountOfAdapter), 8 decimals, description, source,
 // book, not paused, maxStaleness 3600, latestRoundData() readable, book entry fresh with MIN_HEADROOM seconds left, the live feed map equals the recorded old map,
 // the config diff is exactly the 5 feeds, the deployed bytecode equals the live impl with only the feed addresses swapped, and an eth_call of the upgrade does not
@@ -45,7 +47,7 @@ import * as path from 'path';
 const COMET_PROXY = '0x642fF1b5983FcDB9eA565B9FF56ac41c0c36d218';
 const PROXY_ADMIN = '0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7';
 const ROLLBACK_IMPL = '0x42D889e2035340EE99f617a55294C6563850c875'; // live since the 2026-10-18 3600 s repoint (#61); rollback target
-const SHARD1_IMPL = '0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8'; // live since 2026-11-18 (the shard-1 feeds); the only impl MODE=restore may replace
+const SHARD1_IMPL = '0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8'; // live 2026-11-18 to 2026-12-11 (the shard-1 feeds); the only impl MODE=restore may replace
 const EXPECTED_OWNER = '0x1f4946Be340F06c46A50E65084790968aBcc48F6';
 const BOOK = '0xaC3d80043ead56fcf94Db4574a69eE0975F7A63F';
 const STATE_FILE = path.join('scripts', 'hadrian-cached-test', 'state-comet-feeds-shard1.json');

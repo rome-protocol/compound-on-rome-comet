@@ -6,7 +6,7 @@
   "block": 523682062,
   "time": "2026-11-18T15:55:48Z",
   "signer": "0x1f4946Be340F06c46A50E65084790968aBcc48F6",
-  "rollback": {
+  "restore": {
     "tx": "0xfaa84ebc2757cfcaed5ce7836a0a60e8c0484e7716146935e28f9512fd8e3d3c",
     "block": 531897777,
     "time": "2026-12-11T12:07:32Z",
@@ -57,8 +57,20 @@
     }
   ],
   "unchangedFeeds": [
-    { "label": "wmSOL", "pair": "MSOL/USD", "feed": "0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143" },
-    { "label": "wJUP", "pair": "JUP/USD", "feed": "0xe0113dc3Da2452d99Ffe1187018F62644a538D37" },
-    { "label": "wBONK", "pair": "BONK/USD", "feed": "0x1ec7e20d8fde7f2a085c57DDC09Df4A82eB5e4BF" }
+    {
+      "label": "wmSOL",
+      "pair": "MSOL/USD",
+      "feed": "0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143"
+    },
+    {
+      "label": "wJUP",
+      "pair": "JUP/USD",
+      "feed": "0xe0113dc3Da2452d99Ffe1187018F62644a538D37"
+    },
+    {
+      "label": "wBONK",
+      "pair": "BONK/USD",
+      "feed": "0x1ec7e20d8fde7f2a085c57DDC09Df4A82eB5e4BF"
+    }
   ]
 }
