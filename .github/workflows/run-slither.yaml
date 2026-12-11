@@ -11,7 +11,9 @@ permissions:
 jobs:
   slither-analyzer:
     name: Slither analyzer
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04 ("resolute"), where the ethereum-dev PPA has no Release file and
+    # `apt-get update` in "Install solc" exits 100. 24.04 is the image this job last passed on (2026-10-18).
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

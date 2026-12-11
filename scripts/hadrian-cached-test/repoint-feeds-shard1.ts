@@ -11,14 +11,27 @@
 // proxy at run time and asserted equal to the recorded address below): MODE=restore.
 //
 // Modes (all read-only except deploy, upgrade, restore):
-//   MODE=dry      live read-only report: config diff (only the 5 feeds), new-adapter checks, positions. No deploy simulation
-//                 (an eth_call of a creation is not a simulation on Rome); use MODE=fork for that.
+//   MODE=dry      NO signer, NO transaction. Live read-only report: owner/impl/feeds before, the new-adapter checks, the config
+//                 diff (only the 5 feeds), positions, and the simulations that exist on Rome: ProxyAdmin.upgrade as an eth_call +
+//                 estimateGas from the owner address (a no-op upgrade to the live impl: proves the owner path and the ABI), and
+//                 an estimateGas of the Comet deploy when the contract is compiled (informational: Rome may not simulate
+//                 creations). If the comet is already on the target feeds it prints ALREADY APPLIED and runs the read-only
+//                 verify instead. Any failed check exits non-zero. Use MODE=fork for a full deploy + upgrade + rollback rehearsal.
 //   MODE=fork     FORK_RPC=http://127.0.0.1:8545 (anvil --fork-url <hadrian rpc>): impersonates the ProxyAdmin owner, deploys the
 //                 impl, checks its bytecode against the live impl, upgrades, runs the full verify, then rolls back and checks.
 //   MODE=deploy   LIVE: deploys the new impl only (owner key), checks its bytecode, records it in the state file.
 //   MODE=upgrade  LIVE: ProxyAdmin.upgrade to the impl in the state file (or NEW_IMPL), then the full verify, state file written.
 //   MODE=verify   LIVE read-only: the post-upgrade verify (prices == book answers, positions intact).
 //   MODE=restore  LIVE: ProxyAdmin.upgrade back to ROLLBACK_IMPL.
+// State on 2026-12-11: this move was already executed on 2026-11-18 15:55 UTC (upgrade tx 0x270de715e568fd87cc91d4ceb20c467604fa79330728f5b685fbf10037c5762e,
+// signed by the owner; live impl 0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8 = the rollback impl with the 5 feed addresses swapped). deploy/upgrade/fork therefore
+// refuse to run (impl != ROLLBACK_IMPL); MODE=dry and MODE=verify report ALREADY APPLIED and re-prove prices and positions read-only.
+// Checks before any send: chain id, owner, impl == ROLLBACK_IMPL, every new adapter registered (adapterOf == accountOfAdapter), 8 decimals, description, source,
+// book, not paused, maxStaleness 3600, latestRoundData() readable, book entry fresh with MIN_HEADROOM seconds left, the live feed map equals the recorded old map,
+// the config diff is exactly the 5 feeds, the deployed bytecode equals the live impl with only the feed addresses swapped, and an eth_call of the upgrade does not
+// revert. After the upgrade: getPrice of every changed feed equals the book answer, nothing else on the comet changed, positions intact. Any failure exits non-zero.
+// Signer (live modes only): the ProxyAdmin owner 0x1f4946Be340F06c46A50E65084790968aBcc48F6 = the Hadrian infra deployer, key file
+// ~/rome/.secrets/hadrian/deployer.json ({address, privateKey}); pass it as ETH_PK from that file, never on a command line or in a log.
 // Run: ETH_PK=... (live modes only; the owner key, never printed) ETHERSCAN_KEY=stub SNOWTRACE_KEY=stub MAINNET_QUICKNODE_LINK=stub \
 //   UNICHAIN_QUICKNODE_LINK=stub LINEA_QUICKNODE_LINK=stub MODE=dry npx hardhat run scripts/hadrian-cached-test/repoint-feeds-shard1.ts --network hadrian
 
@@ -34,6 +47,7 @@ const BOOK = '0xaC3d80043ead56fcf94Db4574a69eE0975F7A63F';
 const STATE_FILE = path.join('scripts', 'hadrian-cached-test', 'state-comet-feeds-shard1.json');
 const SECONDS_PER_YEAR = 31_536_000;
 const MAX_STALENESS = 3600;
+const MIN_HEADROOM = 600; // a new adapter must still have this many seconds before it reverts, else stop (the comet would flap within minutes)
 
 // Live feed order of the comet: base, then asset offsets 0..6. `old` is asserted against the live read, `next` against the book.
 // `src` = the shard-1 Pyth push account (bytes32) whose PriceBook adapter `next` is; next === null -> read adapterOf(src) at run time.
@@ -85,7 +99,11 @@ const PA_ABI = [
   'function getProxyImplementation(address proxy) view returns (address)',
   'function owner() view returns (address)',
 ];
-const FEED_ABI = ['function decimals() view returns (uint8)', 'function description() view returns (string)', 'function sourceAccount() view returns (bytes32)', 'function book() view returns (address)'];
+const FEED_ABI = [
+  'function decimals() view returns (uint8)', 'function description() view returns (string)', 'function sourceAccount() view returns (bytes32)', 'function book() view returns (address)',
+  'function maxStaleness() view returns (uint256)',
+  'function latestRoundData() view returns (uint80 roundId,int256 answer,uint256 startedAt,uint256 updatedAt,uint80 answeredInRound)',
+];
 const BOOK_ABI = [
   'function adapterOf(bytes32) view returns (address)',
   'function accountOfAdapter(address) view returns (bytes32)',
@@ -123,19 +141,33 @@ async function snapshot(comet: any) {
   return s;
 }
 
+/** Print the comet's live feeds (base + 7 assets) with what getPrice returns for each; returns the live feed list. */
+async function printLiveFeeds(title: string, comet: any, feeds: { label: string, pair: string }[]) {
+  const n = Number(await comet.numAssets());
+  const live: string[] = [await comet.baseTokenPriceFeed()];
+  for (let i = 0; i < n; i++) live.push((await comet.getAssetInfo(i)).priceFeed);
+  console.log(`${title}:`);
+  for (let i = 0; i < live.length; i++) {
+    let t = ''; try { t = usd(await comet.getPrice(live[i])); } catch (e) { t = `reverts (${errText(e)})`; }
+    console.log(`  ${(feeds[i]?.label ?? `slot${i}`).padEnd(8)} ${(feeds[i]?.pair ?? '').padEnd(12)} ${live[i]}  getPrice ${t}`);
+  }
+  return live;
+}
+
 async function positionsSnapshot(comet: any, assets: string[]) {
   const out: Record<string, any> = {};
   for (const p of POSITIONS) {
     const ub = await comet.userBasic(p.who);
     const coll: Record<string, string> = {};
     for (const a of assets) coll[a] = (await comet.collateralBalanceOf(p.who, a)).toString();
-    out[p.who] = { principal: ub.principal.toString(), assetsIn: Number(ub.assetsIn), coll, borrowBalanceOf: (await comet.borrowBalanceOf(p.who)).toString(), balanceOf: (await comet.balanceOf(p.who)).toString() };
+    const flag = async (fn: string) => { try { return String(await comet[fn](p.who)); } catch { return 'reverts'; } }; // 'true' | 'false' | 'reverts' (a stale feed makes both revert)
+    out[p.who] = { principal: ub.principal.toString(), assetsIn: Number(ub.assetsIn), coll, borrowBalanceOf: (await comet.borrowBalanceOf(p.who)).toString(), balanceOf: (await comet.balanceOf(p.who)).toString(), collateralized: await flag('isBorrowCollateralized'), liquidatable: await flag('isLiquidatable') };
   }
   return out;
 }
 
 /** Resolve the new feed list: the four known adapters are asserted against adapterOf(src), JitoSOL is read; every changed adapter is checked live. */
-async function resolveFeeds(provider: any, book: any, now: number, stubs: Record<string, string> = {}) {
+async function resolveFeeds(provider: any, book: any, now: number, stubs: Record<string, string> = {}, strict = true) {
   const feeds = FEEDS.map((f) => ({ ...f }));
   for (let i = 0; i < CHANGED; i++) {
     const f = feeds[i];
@@ -155,8 +187,17 @@ async function resolveFeeds(provider: any, book: any, now: number, stubs: Record
     if (await book.isPaused(got)) throw new Error(`${f.label}: adapter ${got} is paused`);
     const e = await book.entryOf(f.src);
     const age = now - Number(e.publishTime);
-    if (Number(e.status) !== 1 || e.answer.lte(0) || age < 0 || age > MAX_STALENESS) throw new Error(`${f.label}: book entry status ${e.status} answer ${e.answer} age ${age}s (needs status 1, answer > 0, age <= ${MAX_STALENESS})`);
-    console.log(`  ${f.label.padEnd(8)} ${f.pair.padEnd(12)} ${f.old} -> ${got}  (book answer ${usd(e.answer)}, age ${age}s)`);
+    // strict (before any send): needs MIN_HEADROOM seconds left. Not strict (the comet is already on these feeds): only needs to be readable now, a short headroom is a WARNING.
+    const maxAge = strict ? MAX_STALENESS - MIN_HEADROOM : MAX_STALENESS;
+    if (!strict && age > MAX_STALENESS - MIN_HEADROOM && age <= MAX_STALENESS) console.log(`  WARN ${f.label}: book entry is ${age}s old, only ${MAX_STALENESS - age}s before the adapter reverts (maxStaleness ${MAX_STALENESS}s): the source pusher is late`);
+    if (Number(e.status) !== 1 || e.answer.lte(0) || age < 0 || age > maxAge) throw new Error(`${f.label}: book entry status ${e.status} answer ${e.answer} age ${age}s (needs status 1, answer > 0, age <= ${maxAge}${strict ? ` = maxStaleness ${MAX_STALENESS} minus ${MIN_HEADROOM}s headroom` : ''})`);
+    // the adapter itself must serve the price now (it reverts StalePriceFeed / AdapterPaused otherwise) and carry the expected budget
+    const ms = Number(await c.maxStaleness());
+    if (ms !== MAX_STALENESS) throw new Error(`${f.label}: adapter ${got} maxStaleness ${ms}s, expected ${MAX_STALENESS}s`);
+    let rd: any;
+    try { rd = await c.latestRoundData(); } catch (err) { throw new Error(`${f.label}: adapter ${got} latestRoundData() reverts (${errText(err)})`); }
+    if (rd.answer.lte(0)) throw new Error(`${f.label}: adapter ${got} answer ${rd.answer}`);
+    console.log(`  ${f.label.padEnd(8)} ${f.pair.padEnd(12)} ${f.old} -> ${got}  (adapter answer ${usd(rd.answer)}, book age ${age}s of ${MAX_STALENESS}s, ${MAX_STALENESS - age}s headroom)`);
   }
   for (let i = CHANGED; i < feeds.length; i++) console.log(`  ${feeds[i].label.padEnd(8)} ${feeds[i].pair.padEnd(12)} ${feeds[i].old} (unchanged)`);
   return feeds as { label: string, pair: string, old: string, next: string, src: string | null }[];
@@ -272,13 +313,16 @@ async function verifyAfter(provider: any, comet: any, book: any, feeds: any[], b
   const posAfter = await positionsSnapshot(comet, assets);
   for (const p of POSITIONS) {
     const b = posBefore[p.who], a = posAfter[p.who];
-    let coll = false, liq = true;
-    try { coll = await comet.isBorrowCollateralized(p.who); liq = await comet.isLiquidatable(p.who); } catch (e) { bad.push(`${p.label}: isBorrowCollateralized/isLiquidatable reverts (${errText(e)})`); }
+    // principal / collateral must be untouched and the health reads must not revert (the point of the move). The health FLAGS are market-driven: the shard-1 and
+    // shard-0 sources differ by a fraction of a percent, which flips a position that sits on the borrow limit. That is a WARNING to read, not a script failure.
     const same_ = b.principal === a.principal && b.assetsIn === a.assetsIn && JSON.stringify(b.coll) === JSON.stringify(a.coll);
-    console.log(`  ${coll && !liq && same_ ? 'ok  ' : 'FAIL'} ${p.who} ${p.label}: principal ${a.principal} (was ${b.principal}), assetsIn ${a.assetsIn}, collateral ${JSON.stringify(Object.fromEntries(Object.entries(a.coll).filter(([, v]) => v !== '0')))}, borrowBalanceOf ${a.borrowBalanceOf}, isBorrowCollateralized ${coll}, isLiquidatable ${liq}`);
-    if (!same_) bad.push(`${p.label}: principal/collateral changed`);
-    if (!coll) bad.push(`${p.label}: not borrow-collateralized`);
-    if (liq) bad.push(`${p.label}: liquidatable`);
+    const probs: string[] = [], warns: string[] = [];
+    if (!same_) probs.push('principal/collateral changed');
+    if (a.collateralized === 'reverts' || a.liquidatable === 'reverts') probs.push('isBorrowCollateralized/isLiquidatable reverts');
+    if (b.collateralized === 'true' && a.collateralized === 'false') warns.push('was borrow-collateralized, now not (price difference between the two sources; position is at the borrow limit)');
+    if (b.liquidatable === 'false' && a.liquidatable === 'true') warns.push('was not liquidatable, now liquidatable (price difference between the two sources)');
+    console.log(`  ${probs.length ? 'FAIL' : warns.length ? 'WARN' : 'ok  '} ${p.who} ${p.label}: principal ${a.principal} (was ${b.principal}), assetsIn ${a.assetsIn}, collateral ${JSON.stringify(Object.fromEntries(Object.entries(a.coll).filter(([, v]) => v !== '0')))}, borrowBalanceOf ${a.borrowBalanceOf}, isBorrowCollateralized ${a.collateralized} (was ${b.collateralized}), isLiquidatable ${a.liquidatable} (was ${b.liquidatable})${warns.length ? `  [${warns.join('; ')}]` : ''}`);
+    for (const x of probs) bad.push(`${p.label}: ${x}`);
   }
   console.log(bad.length ? `VERIFY PROBLEMS:\n  ${bad.join('\n  ')}` : 'VERIFY: all ok');
   return { ok: bad.length === 0, bad, after, posAfter };
@@ -290,6 +334,7 @@ async function main() {
   const live = ['deploy', 'upgrade', 'restore'].includes(mode);
 
   let provider: any = ethers.provider, signer: any;
+  if (mode === 'dry' && process.env.FORK_RPC) provider = new ethers.providers.JsonRpcProvider(process.env.FORK_RPC); // rehearse the dry run against a local fork (read-only)
   if (mode === 'fork') {
     const url = process.env.FORK_RPC;
     if (!url) throw new Error('MODE=fork needs FORK_RPC (an anvil --fork-url of the Hadrian rpc)');
@@ -314,6 +359,11 @@ async function main() {
   const implNow = await pa.getProxyImplementation(COMET_PROXY);
   const now = (await provider.getBlock('latest')).timestamp;
   if (live && !same(owner, await signer.getAddress())) throw new Error('signer is not the ProxyAdmin owner');
+  if (live) {
+    const bal = await provider.getBalance(await signer.getAddress());
+    console.log(`signer balance ${ethers.utils.formatEther(bal)} (gas token)`);
+    if (bal.isZero()) throw new Error('signer has no gas balance');
+  }
 
   if (mode === 'restore') {
     if (same(implNow, ROLLBACK_IMPL)) { console.log(`already on ${ROLLBACK_IMPL}; nothing to do`); return; }
@@ -328,7 +378,7 @@ async function main() {
   console.log(`proxy ${COMET_PROXY}\nimpl now ${implNow}  (rollback target ${ROLLBACK_IMPL})`);
   const st: any = fs.existsSync(STATE_FILE) ? JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) : {};
   const upgraded = !same(implNow, ROLLBACK_IMPL);
-  if (upgraded && ['dry', 'fork', 'deploy'].includes(mode)) throw new Error(`impl ${implNow} != ROLLBACK_IMPL: already upgraded? abort before any tx`);
+  if (upgraded && ['fork', 'deploy'].includes(mode)) throw new Error(`impl ${implNow} != ROLLBACK_IMPL: already upgraded? abort before any tx`);
 
   const stubs: Record<string, string> = {};
   if (mode === 'fork' && same(await book.adapterOf(FEEDS[4].src), ethers.constants.AddressZero)) {
@@ -336,14 +386,25 @@ async function main() {
     stubs[FEEDS[4].label] = (await (await Stub.deploy(9_700_000_000, 8, { ...tx, gasLimit: 5_000_000 })).deployed()).address;
   }
   console.log('new feeds:');
-  const feeds = await resolveFeeds(provider, book, now, stubs);
+  const feeds = await resolveFeeds(provider, book, now, stubs, !upgraded && mode !== 'verify');
 
   const before = await snapshot(comet);
   if (before.numAssets !== 7) throw new Error(`expected 7 live assets, got ${before.numAssets}`);
   const posBefore = await positionsSnapshot(comet, before.assets.map((a: any) => a.asset));
 
+  if (upgraded && mode === 'dry') {
+    const liveNow = await printLiveFeeds('comet feeds now (live)', comet, feeds);
+    const onTarget = feeds.every((f, i) => same(liveNow[i], f.next));
+    if (!onTarget) throw new Error(`impl ${implNow} != ROLLBACK_IMPL and the live feeds are not the shard-1 targets: unknown state, abort`);
+    const codeOk = await codeCheck(provider, ROLLBACK_IMPL, implNow, feeds);
+    if (!codeOk) throw new Error('live impl is not the rollback impl with only the feeds swapped: investigate before any change');
+    const v = await verifyAfter(provider, comet, book, feeds, before, posBefore);
+    console.log(v.ok ? `ALREADY APPLIED: the comet is on the shard-1 feeds (impl ${implNow}); nothing to deploy or upgrade. No transactions sent.` : 'ALREADY APPLIED but the verify found problems (see above)');
+    process.exit(v.ok ? 0 : 1);
+  }
+
   if (!upgraded) {
-    const liveFeeds = [before.baseTokenPriceFeed, ...before.assets.map((a: any) => a.priceFeed)];
+    const liveFeeds = await printLiveFeeds('feeds BEFORE (live on the comet)', comet, feeds);
     feeds.forEach((f, i) => { if (!same(liveFeeds[i], f.old)) throw new Error(`${f.label}: live feed ${liveFeeds[i]} != ${f.old} (stale map)`); });
     console.log('live feeds on the comet equal the recorded old map: yes');
     const config = buildConfig(before, feeds);
@@ -351,12 +412,27 @@ async function main() {
     configDiff(before, config, feeds);
     console.log('positions before:');
     for (const p of POSITIONS) console.log(`  ${p.who} ${p.label}: ${JSON.stringify(posBefore[p.who])}`);
-    // what the comet does today (informational): which feeds revert
-    for (const f of feeds.slice(0, CHANGED)) {
-      let t = ''; try { t = usd(await comet.getPrice(f.old)); } catch (e) { t = `reverts (${errText(e)})`; }
-      console.log(`  today old ${f.label} adapter getPrice: ${t}`);
+    if (mode === 'dry') {
+      let failed = 0;
+      const sim = async (name: string, fn: () => Promise<string>, must: boolean) => {
+        try { console.log(`  ok   ${name}: ${await fn()}`); } catch (e) { console.log(`  ${must ? 'FAIL' : 'info'} ${name}: ${errText(e)}`); if (must) failed++; }
+      };
+      console.log('simulations (eth_call / estimateGas from the owner address, nothing sent):');
+      await sim('ProxyAdmin.upgrade(proxy, live impl) eth_call as owner (no-op upgrade)', async () => { await pa.callStatic.upgrade(COMET_PROXY, implNow, { from: EXPECTED_OWNER }); return 'does not revert'; }, true);
+      await sim('ProxyAdmin.upgrade(proxy, live impl) estimateGas as owner', async () => `${(await pa.estimateGas.upgrade(COMET_PROXY, implNow, { from: EXPECTED_OWNER })).toString()} gas`, true);
+      await sim('ProxyAdmin.upgrade(proxy, live impl) eth_call as a non-owner is refused (access control is live)', async () => {
+        try { await pa.callStatic.upgrade(COMET_PROXY, implNow, { from: '0x000000000000000000000000000000000000dEaD' }); } catch { return 'reverts as expected'; }
+        throw new Error('a non-owner call did not revert');
+      }, true);
+      await sim('Comet deploy estimateGas (new config, from owner)', async () => {
+        const Comet = await ethers.getContractFactory('contracts/Comet.sol:Comet');
+        const data = Comet.getDeployTransaction(config).data as string;
+        return `${(await provider.estimateGas({ from: EXPECTED_OWNER, data })).toString()} gas (limit used by MODE=deploy: 200000000)`;
+      }, false);
+      if (failed) throw new Error(`DRY RUN FAILED: ${failed} required simulation(s) failed (see above)`);
+      console.log('DRY RUN COMPLETE: all checks passed, no transactions sent. Rehearse the deploy + upgrade + rollback with MODE=fork on the build VM.');
+      return;
     }
-    if (mode === 'dry') { console.log('DRY RUN COMPLETE: no transactions sent. Simulate deploy + upgrade with MODE=fork on the build VM.'); return; }
 
     // deploy the impl (fork or live)
     if (mode === 'deploy' || mode === 'fork') {
@@ -400,11 +476,13 @@ async function main() {
     if (!target) throw new Error('no new impl: run MODE=deploy first (state file) or pass NEW_IMPL');
     if (!st.codeMatchesLiveImplWithFeedSwaps && !process.env.NEW_IMPL) throw new Error('state file says the impl bytecode check failed');
     if (!(await codeCheck(provider, ROLLBACK_IMPL, target, feeds))) throw new Error('impl bytecode check failed; not upgrading');
+    await pa.callStatic.upgrade(COMET_PROXY, target, { from: EXPECTED_OWNER }); // reverts -> stop before sending
     const up = await pa.upgrade(COMET_PROXY, target, { ...tx, gasLimit: 5_000_000 });
     await up.wait();
     const cur = await pa.getProxyImplementation(COMET_PROXY);
     if (!same(cur, target)) throw new Error(`post-upgrade impl ${cur} != ${target}`);
     console.log(`UPGRADED -> ${cur}  tx ${up.hash}`);
+    await printLiveFeeds('feeds AFTER (live on the comet)', comet, feeds);
     const v = await verifyAfter(provider, comet, book, feeds, before, posBefore);
     fs.writeFileSync(STATE_FILE, JSON.stringify({ ...st, upgradedAt: new Date().toISOString(), upgradeTx: up.hash, newImpl: target, rollback: `ProxyAdmin(${PROXY_ADMIN}).upgrade(${COMET_PROXY}, ${ROLLBACK_IMPL}) signed by ${EXPECTED_OWNER}; MODE=restore of this script`, verifyOk: v.ok, verifyProblems: v.bad, assets: v.after.assets, positions: v.posAfter }, null, 2) + '\n');
     console.log(v.ok ? `UPGRADE COMPLETE. state: ${STATE_FILE}` : 'UPGRADE DONE BUT VERIFY FAILED: consider MODE=restore');
