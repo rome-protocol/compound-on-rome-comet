@@ -33,8 +33,8 @@
 // book, not paused, maxStaleness 3600, latestRoundData() readable, book entry fresh with MIN_HEADROOM seconds left, the live feed map equals the recorded old map,
 // the config diff is exactly the 5 feeds, the deployed bytecode equals the live impl with only the feed addresses swapped, and an eth_call of the upgrade does not
 // revert. After the upgrade: getPrice of every changed feed equals the book answer, nothing else on the comet changed, positions intact. Any failure exits non-zero.
-// Signer (live modes only): the ProxyAdmin owner 0x1f4946Be340F06c46A50E65084790968aBcc48F6 = the Hadrian infra deployer, key file
-// ~/rome/.secrets/hadrian/deployer.json ({address, privateKey}); pass it as ETH_PK from that file, never on a command line or in a log.
+// Signer (live modes only): the ProxyAdmin owner 0x1f4946Be340F06c46A50E65084790968aBcc48F6 = the Hadrian infra deployer; its key lives in a local key file kept outside the repo
+// ({address, privateKey}); pass it as ETH_PK from that file, never on a command line or in a log.
 // Run: ETH_PK=... (live modes only; the owner key, never printed) ETHERSCAN_KEY=stub SNOWTRACE_KEY=stub MAINNET_QUICKNODE_LINK=stub \
 //   UNICHAIN_QUICKNODE_LINK=stub LINEA_QUICKNODE_LINK=stub MODE=dry npx hardhat run scripts/hadrian-cached-test/repoint-feeds-shard1.ts --network hadrian
 

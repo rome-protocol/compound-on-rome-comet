@@ -6,6 +6,18 @@
   "block": 523682062,
   "time": "2026-11-18T15:55:48Z",
   "signer": "0x1f4946Be340F06c46A50E65084790968aBcc48F6",
+  "rollback": {
+    "tx": "0xfaa84ebc2757cfcaed5ce7836a0a60e8c0484e7716146935e28f9512fd8e3d3c",
+    "block": 531897777,
+    "time": "2026-12-11T12:07:32Z",
+    "from": "0x1f4946Be340F06c46A50E65084790968aBcc48F6",
+    "to": "0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7",
+    "status": "success",
+    "implBefore": "0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8",
+    "implAfter": "0x42D889e2035340EE99f617a55294C6563850c875",
+    "implSlotReadOn": "2026-12-11",
+    "reason": "The shard-1 Pyth source stopped updating on 2026-12-11 at 09:46 UTC."
+  },
   "cometProxy": "0x642fF1b5983FcDB9eA565B9FF56ac41c0c36d218",
   "proxyAdmin": "0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7",
   "rollbackImpl": "0x42D889e2035340EE99f617a55294C6563850c875",
