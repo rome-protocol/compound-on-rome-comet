@@ -22,7 +22,8 @@
 //   MODE=deploy   LIVE: deploys the new impl only (owner key), checks its bytecode, records it in the state file.
 //   MODE=upgrade  LIVE: ProxyAdmin.upgrade to the impl in the state file (or NEW_IMPL), then the full verify, state file written.
 //   MODE=verify   LIVE read-only: the post-upgrade verify (prices == book answers, positions intact).
-//   MODE=restore  LIVE: ProxyAdmin.upgrade back to ROLLBACK_IMPL.
+//   MODE=restore  LIVE: ProxyAdmin.upgrade back to ROLLBACK_IMPL. Before sending: upgrade eth_call as owner, latestRoundData() of each changed slot's old feed (headroom printed). After: AFTER feeds
+//                 table, live feeds == old map, getPrice == book for held slots, config and positions intact; non-zero exit on any failure.
 // State on 2026-12-11: this move was already executed on 2026-11-18 15:55 UTC (upgrade tx 0x270de715e568fd87cc91d4ceb20c467604fa79330728f5b685fbf10037c5762e,
 // signed by the owner; live impl 0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8 = the rollback impl with the 5 feed addresses swapped). deploy/upgrade/fork therefore
 // refuse to run (impl != ROLLBACK_IMPL); MODE=dry and MODE=verify report ALREADY APPLIED and re-prove prices and positions read-only.
@@ -272,6 +273,24 @@ async function codeCheck(provider: any, oldImpl: string, newImpl: string, feeds:
   return ok;
 }
 
+/** Positions after a change against before: principal/collateral untouched and the health reads not reverting are failures (pushed to `bad`); flag flips are WARN lines. */
+async function comparePositions(comet: any, assets: string[], posBefore: any, bad: string[]) {
+  const posAfter = await positionsSnapshot(comet, assets);
+  for (const p of POSITIONS) {
+    const b = posBefore[p.who], a = posAfter[p.who];
+    // The health FLAGS are market-driven: the two sources differ by a fraction of a percent, which flips a position that sits on the borrow limit. That is a WARNING to read, not a script failure.
+    const same_ = b.principal === a.principal && b.assetsIn === a.assetsIn && JSON.stringify(b.coll) === JSON.stringify(a.coll);
+    const probs: string[] = [], warns: string[] = [];
+    if (!same_) probs.push('principal/collateral changed');
+    if (a.collateralized === 'reverts' || a.liquidatable === 'reverts') probs.push('isBorrowCollateralized/isLiquidatable reverts');
+    if (b.collateralized === 'true' && a.collateralized === 'false') warns.push('was borrow-collateralized, now not (price difference between the two sources; position is at the borrow limit)');
+    if (b.liquidatable === 'false' && a.liquidatable === 'true') warns.push('was not liquidatable, now liquidatable (price difference between the two sources)');
+    console.log(`  ${probs.length ? 'FAIL' : warns.length ? 'WARN' : 'ok  '} ${p.who} ${p.label}: principal ${a.principal} (was ${b.principal}), assetsIn ${a.assetsIn}, collateral ${JSON.stringify(Object.fromEntries(Object.entries(a.coll).filter(([, v]) => v !== '0')))}, borrowBalanceOf ${a.borrowBalanceOf}, isBorrowCollateralized ${a.collateralized} (was ${b.collateralized}), isLiquidatable ${a.liquidatable} (was ${b.liquidatable})${warns.length ? `  [${warns.join('; ')}]` : ''}`);
+    for (const x of probs) bad.push(`${p.label}: ${x}`);
+  }
+  return posAfter;
+}
+
 /** The post-upgrade proof: prices == book answers, no config drift, positions intact. */
 async function verifyAfter(provider: any, comet: any, book: any, feeds: any[], before: any, posBefore: any) {
   const bad: string[] = [];
@@ -309,23 +328,43 @@ async function verifyAfter(provider: any, comet: any, book: any, feeds: any[], b
   }
 
   // 3. the live positions
-  const assets = after.assets.map((a: any) => a.asset);
-  const posAfter = await positionsSnapshot(comet, assets);
-  for (const p of POSITIONS) {
-    const b = posBefore[p.who], a = posAfter[p.who];
-    // principal / collateral must be untouched and the health reads must not revert (the point of the move). The health FLAGS are market-driven: the shard-1 and
-    // shard-0 sources differ by a fraction of a percent, which flips a position that sits on the borrow limit. That is a WARNING to read, not a script failure.
-    const same_ = b.principal === a.principal && b.assetsIn === a.assetsIn && JSON.stringify(b.coll) === JSON.stringify(a.coll);
-    const probs: string[] = [], warns: string[] = [];
-    if (!same_) probs.push('principal/collateral changed');
-    if (a.collateralized === 'reverts' || a.liquidatable === 'reverts') probs.push('isBorrowCollateralized/isLiquidatable reverts');
-    if (b.collateralized === 'true' && a.collateralized === 'false') warns.push('was borrow-collateralized, now not (price difference between the two sources; position is at the borrow limit)');
-    if (b.liquidatable === 'false' && a.liquidatable === 'true') warns.push('was not liquidatable, now liquidatable (price difference between the two sources)');
-    console.log(`  ${probs.length ? 'FAIL' : warns.length ? 'WARN' : 'ok  '} ${p.who} ${p.label}: principal ${a.principal} (was ${b.principal}), assetsIn ${a.assetsIn}, collateral ${JSON.stringify(Object.fromEntries(Object.entries(a.coll).filter(([, v]) => v !== '0')))}, borrowBalanceOf ${a.borrowBalanceOf}, isBorrowCollateralized ${a.collateralized} (was ${b.collateralized}), isLiquidatable ${a.liquidatable} (was ${b.liquidatable})${warns.length ? `  [${warns.join('; ')}]` : ''}`);
-    for (const x of probs) bad.push(`${p.label}: ${x}`);
-  }
+  const posAfter = await comparePositions(comet, after.assets.map((a: any) => a.asset), posBefore, bad);
   console.log(bad.length ? `VERIFY PROBLEMS:\n  ${bad.join('\n  ')}` : 'VERIFY: all ok');
   return { ok: bad.length === 0, bad, after, posAfter };
+}
+
+/** After MODE=restore: the live feeds equal the old map, nothing but the feeds changed, getPrice == the book answer for the base and every held slot, positions intact. */
+async function verifyRestore(comet: any, book: any, before: any, posBefore: any) {
+  const bad: string[] = [];
+  const liveFeeds = await printLiveFeeds('feeds AFTER (live on the comet)', comet, FEEDS);
+  const after = await snapshot(comet);
+  if (liveFeeds.length !== FEEDS.length) bad.push(`${liveFeeds.length} live feeds, expected ${FEEDS.length}`);
+  FEEDS.forEach((f, i) => { if (!liveFeeds[i] || !same(liveFeeds[i], f.old)) bad.push(`${f.label}: live feed ${liveFeeds[i]} != old map ${f.old}`); });
+  console.log(`live feeds equal the old map: ${bad.length ? 'NO' : 'yes'}`);
+  for (const k of Object.keys(before).filter((k) => !['baseTokenPriceFeed', 'assets', 'totalsCollateral', ...ACCRUING].includes(k))) {
+    if (String(before[k]).toLowerCase() !== String(after[k]).toLowerCase()) bad.push(`config field ${k}: ${before[k]} -> ${after[k]}`);
+  }
+  if (JSON.stringify(before.totalsCollateral) !== JSON.stringify(after.totalsCollateral)) bad.push('totalsCollateral changed');
+  before.assets.forEach((a: any, i: number) => {
+    if (JSON.stringify({ ...a, priceFeed: FEEDS[i + 1].old }).toLowerCase() !== JSON.stringify(after.assets[i]).toLowerCase()) bad.push(`asset ${i} changed beyond its feed: ${JSON.stringify(after.assets[i])}`);
+  });
+  const slots = [{ label: 'base', feed: after.baseTokenPriceFeed, held: true }, ...after.assets.map((a: any, i: number) => ({ label: FEEDS[i + 1].label, feed: a.priceFeed, held: after.totalsCollateral[a.asset] !== '0' }))];
+  for (const s of slots) {
+    let price: any, answer: any, ok = false;
+    try {
+      const src: string = await book.accountOfAdapter(s.feed);
+      for (let t = 0; t < 2 && !ok; t++) { price = await comet.getPrice(s.feed); answer = (await book.entryOf(src)).answer; ok = price.eq(answer); }
+    } catch (e) {
+      console.log(`  ${s.held ? 'FAIL' : 'info'} ${s.label.padEnd(8)} getPrice reverts (${errText(e)})${s.held ? '' : ' (not held)'}`);
+      if (s.held) bad.push(`${s.label} getPrice reverts`);
+      continue;
+    }
+    console.log(`  ${ok ? 'ok  ' : s.held ? 'FAIL' : 'info'} ${s.label.padEnd(8)} getPrice ${usd(price)} book ${usd(answer)}${s.held ? '' : ' (not held)'}`);
+    if (!ok && s.held) bad.push(`${s.label} getPrice != book answer`);
+  }
+  await comparePositions(comet, after.assets.map((a: any) => a.asset), posBefore, bad);
+  console.log(bad.length ? `RESTORE VERIFY PROBLEMS:\n  ${bad.join('\n  ')}` : 'RESTORE VERIFY: all ok');
+  return { ok: bad.length === 0, bad };
 }
 
 async function main() {
@@ -367,12 +406,30 @@ async function main() {
 
   if (mode === 'restore') {
     if (same(implNow, ROLLBACK_IMPL)) { console.log(`already on ${ROLLBACK_IMPL}; nothing to do`); return; }
+    // Checks before the send: the upgrade eth_call as the owner does not revert, and every changed slot's old (shard-0) feed answers now. Any failure stops here.
+    const pre: string[] = [];
+    console.log('restore checks before sending:');
+    try { await pa.callStatic.upgrade(COMET_PROXY, ROLLBACK_IMPL, { from: EXPECTED_OWNER }); console.log('  ok   ProxyAdmin.upgrade(proxy, rollback impl) eth_call as owner does not revert'); } catch (e) { console.log(`  FAIL upgrade eth_call: ${errText(e)}`); pre.push('upgrade eth_call reverts'); }
+    for (const f of FEEDS.slice(0, CHANGED)) {
+      try {
+        const c = new ethers.Contract(f.old, FEED_ABI, provider);
+        const rd = await c.latestRoundData();
+        const ms = Number(await c.maxStaleness());
+        const age = now - Number(rd.updatedAt), headroom = ms - age;
+        if (rd.answer.lte(0)) throw new Error(`answer ${rd.answer}`);
+        console.log(`  ok   ${f.label.padEnd(8)} ${f.pair.padEnd(12)} old feed ${f.old} answers ${usd(rd.answer)}, age ${age}s of ${ms}s, ${headroom}s headroom${headroom < MIN_HEADROOM ? '  (WARN: under ' + MIN_HEADROOM + 's, it will flap soon)' : ''}`);
+      } catch (e) { console.log(`  FAIL ${f.label.padEnd(8)} ${f.pair.padEnd(12)} old feed ${f.old} latestRoundData(): ${errText(e)}`); pre.push(`${f.label}: old feed latestRoundData() unreadable`); }
+    }
+    if (pre.length) throw new Error(`restore stopped before sending: ${pre.join('; ')}`);
+    const beforeR = await snapshot(comet);
+    const posBeforeR = await positionsSnapshot(comet, beforeR.assets.map((a: any) => a.asset));
     const t = await pa.upgrade(COMET_PROXY, ROLLBACK_IMPL, { ...tx, gasLimit: 5_000_000 });
     await t.wait();
     const cur = await pa.getProxyImplementation(COMET_PROXY);
     if (!same(cur, ROLLBACK_IMPL)) throw new Error(`restore failed: impl ${cur}`);
     console.log(`RESTORED -> ${ROLLBACK_IMPL}  tx ${t.hash}`);
-    return;
+    const v = await verifyRestore(comet, book, beforeR, posBeforeR);
+    process.exit(v.ok ? 0 : 1);
   }
 
   console.log(`proxy ${COMET_PROXY}\nimpl now ${implNow}  (rollback target ${ROLLBACK_IMPL})`);

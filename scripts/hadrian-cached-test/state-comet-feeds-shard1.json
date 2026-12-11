@@ -1,0 +1,52 @@
+{
+  "network": "hadrian",
+  "chainId": 200010,
+  "reconstructedFromChain": "2026-12-11",
+  "upgradeTx": "0x270de715e568fd87cc91d4ceb20c467604fa79330728f5b685fbf10037c5762e",
+  "block": 523682062,
+  "time": "2026-11-18T15:55:48Z",
+  "signer": "0x1f4946Be340F06c46A50E65084790968aBcc48F6",
+  "cometProxy": "0x642fF1b5983FcDB9eA565B9FF56ac41c0c36d218",
+  "proxyAdmin": "0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7",
+  "rollbackImpl": "0x42D889e2035340EE99f617a55294C6563850c875",
+  "newImpl": "0x49534D7ba3D392A8C0BD75e91A35666E833B8Ec8",
+  "codeMatchesRollbackImplWithFeedSwaps": true,
+  "priceBook": "0xaC3d80043ead56fcf94Db4574a69eE0975F7A63F",
+  "feeds": [
+    {
+      "label": "base",
+      "pair": "USDC/USD",
+      "old": "0x889c1d9f2dD8f5FcE75E260E884A2919e16dbBd5",
+      "new": "0x31Dd9ac299F61338A3df20D8e280a82d7315FDde"
+    },
+    {
+      "label": "wETH",
+      "pair": "ETH/USD",
+      "old": "0xe765b1aa15046ff217Bd2e8824986F46037bB36f",
+      "new": "0x154042874D9f91fb337a3eDa816ae0DB05F47027"
+    },
+    {
+      "label": "wSOL",
+      "pair": "SOL/USD",
+      "old": "0x173fe9b24c667827Da8Dd8B8e5aD23fd0e76f8bd",
+      "new": "0x4f0F022cC3813D1FCB24Acc4E8A2E17bB71f6329"
+    },
+    {
+      "label": "wBTC",
+      "pair": "BTC/USD",
+      "old": "0xD656B135327a5c4A835818340e8b0B51880DDC77",
+      "new": "0x7f05e2e2Bb4C4cA046368a0B929176682D14a06A"
+    },
+    {
+      "label": "wJitoSOL",
+      "pair": "JITOSOL/USD",
+      "old": "0xDde3A7d1EB7828F7183f8fA1D3B1FcF89757606F",
+      "new": "0xcD6F7885d82E5Bb73d35132A8a2Db9c04b92d19a"
+    }
+  ],
+  "unchangedFeeds": [
+    { "label": "wmSOL", "pair": "MSOL/USD", "feed": "0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143" },
+    { "label": "wJUP", "pair": "JUP/USD", "feed": "0xe0113dc3Da2452d99Ffe1187018F62644a538D37" },
+    { "label": "wBONK", "pair": "BONK/USD", "feed": "0x1ec7e20d8fde7f2a085c57DDC09Df4A82eB5e4BF" }
+  ]
+}
