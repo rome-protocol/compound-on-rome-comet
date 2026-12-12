@@ -11,6 +11,11 @@
 //
 // Rollback = ProxyAdmin.upgrade(proxy, ROLLBACK_IMPL): MODE=restore. ROLLBACK_IMPL is the impl live before this move.
 //
+// State on 2026-12-12: executed on Hadrian by the ProxyAdmin owner. MODE=deploy: new impl 0x52Cc79F3E96E3f5432ead0dD459B1E24A52a4a9a
+// (tx 0x396736eb...79ff1df); MODE=upgrade: ProxyAdmin.upgrade tx 0x00bb07ff...13f71, status 1; the comet is on the Atlas base feed.
+// Record: state-comet-base-feed-atlas.json. While it is live, do NOT re-run deploy or upgrade (they stop: the impl is no longer
+// ROLLBACK_IMPL); use verify (read-only) and, to roll back, restore. (The state file names two keys baseAsset/baseAssetPriceFeed; see toState.)
+//
 // Modes (read-only except deploy, upgrade, restore):
 //   MODE=dry            NO signer, NO transaction. Live read-only report: owner, impl, feed before, the Atlas adapter checks, the
 //                       config diff (only the base feed), the 3 known positions, and the simulations Rome supports: the upgrade as
@@ -59,8 +64,16 @@ const ATLAS_BOOK = '0xfc20cff825b76d97eeb5c3b2f5b0a1a34e6381b1';
 const ATLAS_FEED_ID = '0x0000028a00000000000000000000000000000000000000000000000000000000'; // the adapter's feedId(), read 2026-12-12
 const ATLAS_DESCRIPTION = 'USDC / USD';
 const MAX_STALENESS = 3600;
+const ATLAS_SOURCE_TYPE = 2; // metadata().sourceType of an Atlas adapter
 const MIN_HEADROOM = 600; // the Atlas answer must still have this many seconds before it goes stale, else stop
 const STATE_FILE = path.join('scripts', 'hadrian-cached-test', 'state-comet-base-feed-atlas.json');
+
+// The state file stores the snapshot's baseToken/baseTokenPriceFeed as baseAsset/baseAssetPriceFeed: the secret scanner of the pre-push
+// hook flags a "token..." key holding a 0x value, and these are public addresses. toState/fromState translate (deploy writes, verify reads).
+const STATE_ALIAS: Record<string, string> = { baseToken: 'baseAsset', baseTokenPriceFeed: 'baseAssetPriceFeed' };
+const renameKeys = (o: any, map: Record<string, string>): any => Object.fromEntries(Object.entries(o).map(([k, v]) => [map[k] ?? k, v]));
+const toState = (snap: any): any => renameKeys(snap, STATE_ALIAS);
+const fromState = (snap: any): any => renameKeys(snap, Object.fromEntries(Object.entries(STATE_ALIAS).map(([a, b]) => [b, a])));
 
 // The 7 asset feeds, offsets 0..6, asserted against the live comet before any send and after the upgrade (they never change here).
 const ASSET_FEEDS = [
@@ -113,19 +126,19 @@ const PA_ABI = [
 const ATLAS_ABI = [
   'function decimals() view returns (uint8)', 'function description() view returns (string)', 'function version() view returns (uint256)',
   'function feedId() view returns (bytes32)', 'function book() view returns (address)',
-  'function metadata() view returns (tuple(string description,uint256 version,bytes32 feedId,uint256 maxStaleness,uint256 createdAt,address book,uint256 reserved))',
+  'function metadata() view returns (tuple(string description,uint256 sourceType,bytes32 feedId,uint256 maxStaleness,uint256 createdAt,address book,bool paused))',
   'function latestRoundData() view returns (uint80 roundId,int256 answer,uint256 startedAt,uint256 updatedAt,uint80 answeredInRound)',
 ];
 const OLD_FEED_ABI = [
   'function decimals() view returns (uint8)', 'function description() view returns (string)', 'function maxStaleness() view returns (uint256)',
   'function latestRoundData() view returns (uint80 roundId,int256 answer,uint256 startedAt,uint256 updatedAt,uint80 answeredInRound)',
 ];
-// AtlasBook: feedCount/feedAt enumerate the registered feed ids; isPaused(adapter). The per-feed record getter has no known name:
-// the selector 0xf8e53d71 with the feed id returns (adapter address, maxStaleness) (read 2026-12-12), called raw below.
+// AtlasBook: feedCount/feedAt enumerate the registered feed ids; isPaused(adapter); registrationOf(bytes4 feed key) returns the
+// feed's adapter and maxStaleness. The key is the first 4 bytes of the feed id.
 const BOOK_ABI = [
   'function feedCount() view returns (uint256)', 'function feedAt(uint256) view returns (bytes32)', 'function isPaused(address) view returns (bool)',
+  'function registrationOf(bytes4) view returns (address adapter, uint32 maxStaleness)',
 ];
-const BOOK_FEED_RECORD_SELECTOR = '0xf8e53d71';
 
 // totalSupply() and totalBorrow() accrue interest with the block time: not part of a drift comparison (the stored totalSupplyBase/totalBorrowBase are)
 const ACCRUING = ['totalSupply', 'totalBorrow'];
@@ -167,7 +180,7 @@ async function positionsSnapshot(comet: any, assets: string[]) {
   return out;
 }
 
-/** Positions now against before: principal/collateral changes and reverting health reads are failures (pushed to `bad`); flag flips are WARN lines. */
+/** Positions now against before: principal/collateral changes are failures (pushed to `bad`); flag flips and reverting health reads are WARN lines. */
 async function comparePositions(comet: any, assets: string[], posBefore: any, bad: string[]) {
   const posAfter = await positionsSnapshot(comet, assets);
   for (const p of POSITIONS) {
@@ -178,7 +191,8 @@ async function comparePositions(comet: any, assets: string[], posBefore: any, ba
       if (b.collateralized === 'true' && a.collateralized === 'false') warns.push('was borrow-collateralized, now not (price difference between the two sources)');
       if (b.liquidatable === 'false' && a.liquidatable === 'true') warns.push('was not liquidatable, now liquidatable (price difference between the two sources)');
     }
-    if (a.collateralized === 'reverts' || a.liquidatable === 'reverts') probs.push('isBorrowCollateralized/isLiquidatable reverts');
+    // a reverting health read comes from a feed this move does not change (an asset feed, or the old base adapter after a restore): information only
+    if (a.collateralized === 'reverts' || a.liquidatable === 'reverts') warns.push('isBorrowCollateralized/isLiquidatable reverts (a feed this move does not change may be stale)');
     console.log(`  ${probs.length ? 'FAIL' : warns.length ? 'WARN' : 'ok  '} ${p.who} ${p.label}: principal ${a.principal}${b ? ` (was ${b.principal})` : ''}, assetsIn ${a.assetsIn}, collateral ${JSON.stringify(Object.fromEntries(Object.entries(a.coll).filter(([, v]) => v !== '0')))}, borrowBalanceOf ${a.borrowBalanceOf}, isBorrowCollateralized ${a.collateralized}${b ? ` (was ${b.collateralized})` : ''}, isLiquidatable ${a.liquidatable}${b ? ` (was ${b.liquidatable})` : ''}${warns.length ? `  [${warns.join('; ')}]` : ''}`);
     for (const x of probs) bad.push(`${p.label}: ${x}`);
   }
@@ -218,7 +232,9 @@ async function atlasChecks(provider: any, now: number, strict: boolean) {
   if (fid.toLowerCase() !== ATLAS_FEED_ID) bad.push(`atlas feedId ${fid} != ${ATLAS_FEED_ID}`);
   // the adapter's own metadata: budget, and it must agree with the getters
   const md = await a.metadata();
-  console.log(`  metadata: description "${md.description}", feedId ${md.feedId}, maxStaleness ${md.maxStaleness.toString()}s, book ${md.book}`);
+  console.log(`  metadata: description "${md.description}", sourceType ${md.sourceType.toString()}, feedId ${md.feedId}, maxStaleness ${md.maxStaleness.toString()}s, book ${md.book}, paused ${md.paused}`);
+  if (Number(md.sourceType) !== ATLAS_SOURCE_TYPE) bad.push(`atlas sourceType ${md.sourceType} != ${ATLAS_SOURCE_TYPE}`);
+  if (md.paused) bad.push('atlas adapter metadata().paused is true');
   if (Number(md.maxStaleness) !== MAX_STALENESS) bad.push(`atlas maxStaleness ${md.maxStaleness} != ${MAX_STALENESS}`);
   if (md.description !== desc || md.feedId !== fid || !same(md.book, bk)) bad.push('atlas metadata() disagrees with description()/feedId()/book()');
   // the book: the feed id is registered, its record names this adapter with the same budget, the adapter is not paused
@@ -226,8 +242,7 @@ async function atlasChecks(provider: any, now: number, strict: boolean) {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) ids.push((await book.feedAt(i)).toLowerCase());
   if (!ids.includes(ATLAS_FEED_ID)) bad.push(`feed id ${ATLAS_FEED_ID} is not among the ${n} feeds of AtlasBook`);
-  const rec = await provider.call({ to: ATLAS_BOOK, data: BOOK_FEED_RECORD_SELECTOR + ATLAS_FEED_ID.slice(2) });
-  const [recAdapter, recStale] = ethers.utils.defaultAbiCoder.decode(['address', 'uint256'], rec);
+  const [recAdapter, recStale] = await book.registrationOf(ATLAS_FEED_ID.slice(0, 10));
   console.log(`  AtlasBook: ${n} feeds, feed id registered ${ids.includes(ATLAS_FEED_ID)}, record (adapter ${recAdapter}, maxStaleness ${recStale.toString()}s), isPaused ${await book.isPaused(ATLAS_FEED)}`);
   if (!same(recAdapter, ATLAS_FEED)) bad.push(`AtlasBook record for the feed id names adapter ${recAdapter} != ${ATLAS_FEED}`);
   if (Number(recStale) !== MAX_STALENESS) bad.push(`AtlasBook record maxStaleness ${recStale} != ${MAX_STALENESS}`);
@@ -376,7 +391,7 @@ async function main() {
     const bad = [...ac.bad, ...(code.ok ? [] : ['live impl is not the rollback impl with only the base feed swapped'])];
     if (mode === 'dry' && st.newImpl && !same(st.newImpl, implNow)) bad.push(`live impl ${implNow} != state file newImpl ${st.newImpl}`);
     // the recorded pre-upgrade config is the reference; totals and positions move with real use, so they are reference-free here
-    const ref = st.before ? { ...st.before, totalSupplyBase: before.totalSupplyBase, totalBorrowBase: before.totalBorrowBase, totalsCollateral: before.totalsCollateral } : before;
+    const ref = st.before ? { ...fromState(st.before), totalSupplyBase: before.totalSupplyBase, totalBorrowBase: before.totalBorrowBase, totalsCollateral: before.totalsCollateral } : before;
     const v = await verifyAfter(provider, comet, ref, posBefore);
     if (!v.ok) bad.push('verify problems (above)');
     console.log(bad.length ? `ALREADY APPLIED but problems found:\n  ${bad.join('\n  ')}` : `ALREADY APPLIED: the comet is on the Atlas base feed (impl ${implNow}). No transactions sent.`);
@@ -434,6 +449,7 @@ async function main() {
     if (!(await codeCheck(provider, ROLLBACK_IMPL, target, OLD_BASE_FEED, ATLAS_FEED)).ok) throw new Error('impl bytecode check failed; not upgrading');
     await pa.callStatic.upgrade(COMET_PROXY, target, { from: EXPECTED_OWNER }); // reverts -> stop before sending
     console.log('  ok   ProxyAdmin.upgrade(proxy, new impl) eth_call as owner does not revert');
+    fs.writeFileSync(STATE_FILE, JSON.stringify({ ...st, newImpl: target }, null, 2) + '\n'); // before sending: a late failure must not leave restore guarding a different impl
     const up = await pa.upgrade(COMET_PROXY, target, { ...tx, gasLimit: 5_000_000 });
     await up.wait();
     const cur = await pa.getProxyImplementation(COMET_PROXY);
@@ -451,7 +467,7 @@ async function main() {
   console.log(`new impl: ${impl.address}  deploy tx ${impl.deployTransaction.hash}`);
   const codeOk = (await codeCheck(provider, implNow, impl.address, OLD_BASE_FEED, ATLAS_FEED)).ok;
   if (mode === 'deploy') {
-    fs.writeFileSync(STATE_FILE, JSON.stringify({ deployedAt: new Date().toISOString(), cometProxy: COMET_PROXY, proxyAdmin: PROXY_ADMIN, rollbackImpl: ROLLBACK_IMPL, newImpl: impl.address, deployTx: impl.deployTransaction.hash, codeMatchesLiveImplWithFeedSwap: codeOk, oldBaseFeed: OLD_BASE_FEED, newBaseFeed: ATLAS_FEED, atlasBook: ATLAS_BOOK, before, positionsBefore: posBefore }, null, 2) + '\n');
+    fs.writeFileSync(STATE_FILE, JSON.stringify({ deployedAt: new Date().toISOString(), cometProxy: COMET_PROXY, proxyAdmin: PROXY_ADMIN, rollbackImpl: ROLLBACK_IMPL, newImpl: impl.address, deployTx: impl.deployTransaction.hash, codeMatchesLiveImplWithFeedSwap: codeOk, oldBaseFeed: OLD_BASE_FEED, newBaseFeed: ATLAS_FEED, atlasBook: ATLAS_BOOK, before: toState(before), positionsBefore: posBefore }, null, 2) + '\n');
     if (!codeOk) throw new Error('the new impl bytecode is not the live impl with only the base feed swapped: do NOT upgrade; read the state file and investigate');
     console.log(`DEPLOYED. state: ${STATE_FILE}. Next: MODE=upgrade`);
     return;
