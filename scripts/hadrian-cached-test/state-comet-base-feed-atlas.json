@@ -1,0 +1,303 @@
+{
+  "deployedAt": "2026-12-12T17:01:45.043Z",
+  "cometProxy": "0x642fF1b5983FcDB9eA565B9FF56ac41c0c36d218",
+  "proxyAdmin": "0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7",
+  "rollbackImpl": "0x42D889e2035340EE99f617a55294C6563850c875",
+  "newImpl": "0x52Cc79F3E96E3f5432ead0dD459B1E24A52a4a9a",
+  "deployTx": "0x396736eb4d841cfe37518e283e94117b9d8d39412d4c02b0cdf04e44e79ff1df",
+  "codeMatchesLiveImplWithFeedSwap": true,
+  "oldBaseFeed": "0x889c1d9f2dD8f5FcE75E260E884A2919e16dbBd5",
+  "newBaseFeed": "0x518a20A1A2Fa5a3BE14FdAe990CC3ea61Cc1e5Bf",
+  "atlasBook": "0xfc20cff825b76d97eeb5c3b2f5b0a1a34e6381b1",
+  "before": {
+    "governor": "0x1f4946Be340F06c46A50E65084790968aBcc48F6",
+    "pauseGuardian": "0x1f4946Be340F06c46A50E65084790968aBcc48F6",
+    "baseAsset": "0xBCE339BA4c3a8De3bB8Af1c5539e6ac11dA3112D",
+    "baseAssetPriceFeed": "0x889c1d9f2dD8f5FcE75E260E884A2919e16dbBd5",
+    "extensionDelegate": "0x60C61741457dBB49555b176ecC5AE4E57651B505",
+    "supplyKink": "850000000000000000",
+    "supplyPerSecondInterestRateSlopeLow": "1522070015",
+    "supplyPerSecondInterestRateSlopeHigh": "50735667174",
+    "supplyPerSecondInterestRateBase": "0",
+    "borrowKink": "850000000000000000",
+    "borrowPerSecondInterestRateSlopeLow": "1680618975",
+    "borrowPerSecondInterestRateSlopeHigh": "53906646372",
+    "borrowPerSecondInterestRateBase": "475646879",
+    "storeFrontPriceFactor": "500000000000000000",
+    "trackingIndexScale": "1000000000000000",
+    "baseTrackingSupplySpeed": "0",
+    "baseTrackingBorrowSpeed": "0",
+    "baseMinForRewards": "100000000",
+    "baseBorrowMin": "1",
+    "targetReserves": "5000000000000",
+    "totalSupply": "435274457",
+    "totalBorrow": "40076523",
+    "totalSupplyBase": "435058170",
+    "totalBorrowBase": "39962688",
+    "numAssets": 7,
+    "assets": [
+      {
+        "offset": 0,
+        "asset": "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f",
+        "priceFeed": "0xe765b1aa15046ff217Bd2e8824986F46037bB36f",
+        "scale": "100000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "100000000000000"
+      },
+      {
+        "offset": 1,
+        "asset": "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f",
+        "priceFeed": "0x173fe9b24c667827Da8Dd8B8e5aD23fd0e76f8bd",
+        "scale": "1000000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "1000000000000000"
+      },
+      {
+        "offset": 2,
+        "asset": "0x94834153eA70219D44edFE295697fF0c204Ec68c",
+        "priceFeed": "0xD656B135327a5c4A835818340e8b0B51880DDC77",
+        "scale": "1000000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "1000000000000000"
+      },
+      {
+        "offset": 3,
+        "asset": "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D",
+        "priceFeed": "0xDde3A7d1EB7828F7183f8fA1D3B1FcF89757606F",
+        "scale": "100000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "100000000000000"
+      },
+      {
+        "offset": 4,
+        "asset": "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A",
+        "priceFeed": "0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143",
+        "scale": "1000000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "1000000000000000"
+      },
+      {
+        "offset": 5,
+        "asset": "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De",
+        "priceFeed": "0xe0113dc3Da2452d99Ffe1187018F62644a538D37",
+        "scale": "1000000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "1000000000000000"
+      },
+      {
+        "offset": 6,
+        "asset": "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b",
+        "priceFeed": "0x1ec7e20d8fde7f2a085c57DDC09Df4A82eB5e4BF",
+        "scale": "1000000000",
+        "bcf": "700000000000000000",
+        "lcf": "800000000000000000",
+        "lf": "900000000000000000",
+        "cap": "1000000000000000"
+      }
+    ],
+    "totalsCollateral": {
+      "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "1203765",
+      "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "2657716968",
+      "0x94834153eA70219D44edFE295697fF0c204Ec68c": "1000118539",
+      "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+      "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+      "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+      "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+    }
+  },
+  "positionsBefore": {
+    "0x857534c27f4c0e8394921ad3b5b73cb4d7963633": {
+      "principal": "102000000",
+      "assetsIn": 4,
+      "coll": {
+        "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "0",
+        "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "0",
+        "0x94834153eA70219D44edFE295697fF0c204Ec68c": "1000000000",
+        "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+        "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+        "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+        "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+      },
+      "borrowBalanceOf": "0",
+      "balanceOf": "102050708",
+      "collateralized": "true",
+      "liquidatable": "false"
+    },
+    "0x3403e0de09bc76ca7d74762f264e4f6b649a0562": {
+      "principal": "200000000",
+      "assetsIn": 2,
+      "coll": {
+        "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "0",
+        "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "1000000000",
+        "0x94834153eA70219D44edFE295697fF0c204Ec68c": "0",
+        "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+        "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+        "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+        "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+      },
+      "borrowBalanceOf": "0",
+      "balanceOf": "200099429",
+      "collateralized": "true",
+      "liquidatable": "false"
+    },
+    "0x54195950d09f92218d8c88f3965a2a44c71f0989": {
+      "principal": "-39962688",
+      "assetsIn": 2,
+      "coll": {
+        "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "0",
+        "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "1000000000",
+        "0x94834153eA70219D44edFE295697fF0c204Ec68c": "0",
+        "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+        "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+        "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+        "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+      },
+      "borrowBalanceOf": "40076523",
+      "balanceOf": "0",
+      "collateralized": "true",
+      "liquidatable": "false"
+    }
+  },
+  "upgradedAt": "2026-12-12T17:02:56.786Z",
+  "upgradeTx": "0x00bb07ff2d2f031b34016c81e0e2c36cf7a9f693dff2f810ca0a2847ca413f71",
+  "rollback": "ProxyAdmin(0xaC1ED2Ac07D764f9Bd52FcF8D52610E7970F5eE7).upgrade(0x642fF1b5983FcDB9eA565B9FF56ac41c0c36d218, 0x42D889e2035340EE99f617a55294C6563850c875) signed by 0x1f4946Be340F06c46A50E65084790968aBcc48F6; MODE=restore of this script",
+  "verifyOk": true,
+  "verifyProblems": [],
+  "assets": [
+    {
+      "offset": 0,
+      "asset": "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f",
+      "priceFeed": "0xe765b1aa15046ff217Bd2e8824986F46037bB36f",
+      "scale": "100000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "100000000000000"
+    },
+    {
+      "offset": 1,
+      "asset": "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f",
+      "priceFeed": "0x173fe9b24c667827Da8Dd8B8e5aD23fd0e76f8bd",
+      "scale": "1000000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "1000000000000000"
+    },
+    {
+      "offset": 2,
+      "asset": "0x94834153eA70219D44edFE295697fF0c204Ec68c",
+      "priceFeed": "0xD656B135327a5c4A835818340e8b0B51880DDC77",
+      "scale": "1000000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "1000000000000000"
+    },
+    {
+      "offset": 3,
+      "asset": "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D",
+      "priceFeed": "0xDde3A7d1EB7828F7183f8fA1D3B1FcF89757606F",
+      "scale": "100000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "100000000000000"
+    },
+    {
+      "offset": 4,
+      "asset": "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A",
+      "priceFeed": "0x1016dDc9A4DeC29A4C1F639B4F9e7F2E09Af7143",
+      "scale": "1000000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "1000000000000000"
+    },
+    {
+      "offset": 5,
+      "asset": "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De",
+      "priceFeed": "0xe0113dc3Da2452d99Ffe1187018F62644a538D37",
+      "scale": "1000000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "1000000000000000"
+    },
+    {
+      "offset": 6,
+      "asset": "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b",
+      "priceFeed": "0x1ec7e20d8fde7f2a085c57DDC09Df4A82eB5e4BF",
+      "scale": "1000000000",
+      "bcf": "700000000000000000",
+      "lcf": "800000000000000000",
+      "lf": "900000000000000000",
+      "cap": "1000000000000000"
+    }
+  ],
+  "positions": {
+    "0x857534c27f4c0e8394921ad3b5b73cb4d7963633": {
+      "principal": "102000000",
+      "assetsIn": 4,
+      "coll": {
+        "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "0",
+        "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "0",
+        "0x94834153eA70219D44edFE295697fF0c204Ec68c": "1000000000",
+        "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+        "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+        "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+        "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+      },
+      "borrowBalanceOf": "0",
+      "balanceOf": "102050710",
+      "collateralized": "true",
+      "liquidatable": "false"
+    },
+    "0x3403e0de09bc76ca7d74762f264e4f6b649a0562": {
+      "principal": "200000000",
+      "assetsIn": 2,
+      "coll": {
+        "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "0",
+        "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "1000000000",
+        "0x94834153eA70219D44edFE295697fF0c204Ec68c": "0",
+        "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+        "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+        "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+        "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+      },
+      "borrowBalanceOf": "0",
+      "balanceOf": "200099431",
+      "collateralized": "true",
+      "liquidatable": "false"
+    },
+    "0x54195950d09f92218d8c88f3965a2a44c71f0989": {
+      "principal": "-39962688",
+      "assetsIn": 2,
+      "coll": {
+        "0x02AEaCE038269f9961C93d04DcacD6FB3adFa55f": "0",
+        "0x39f36444FcB79B3e691544AEE2a832ebef54Ca9f": "1000000000",
+        "0x94834153eA70219D44edFE295697fF0c204Ec68c": "0",
+        "0x8874ce9D11dd54Ee0Bc8185A05F216f2E7bA1a8D": "0",
+        "0x34b1eD3A33C522F01fACED591DEa9E0468E9614A": "0",
+        "0x0B04Ce26bce2128309956bf2aeD03ac7e8d3E3De": "0",
+        "0xE72168524e9DE5d654BFe8473CA11a8108Cd642b": "0"
+      },
+      "borrowBalanceOf": "40076525",
+      "balanceOf": "0",
+      "collateralized": "true",
+      "liquidatable": "false"
+    }
+  }
+}
